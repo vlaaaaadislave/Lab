@@ -1,0 +1,22 @@
+
+name: My First Workflow
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Show message
+        run: echo "Hello from GitHub Actions!"
+
+      - name: Show system information
+        run: |
+          echo "Operating system:"
+          uname -a
+          echo "Current directory:"
+          pwd
