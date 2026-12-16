@@ -1,5 +1,6 @@
 
 #!/bin/bash
+echo "Lab 2"
 
 recursive=0
 extention=""
