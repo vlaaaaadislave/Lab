@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+
+echo "Count-files package has been installed."
+echo "You can run the program using: count_files"
