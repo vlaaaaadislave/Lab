@@ -1,0 +1,37 @@
+# Лабораторна робота 3, самостійне завдання 4: перевірка синтаксису скриптів
+name: Syntax Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:      # ручний запуск з вкладки Actions
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: List scripts
+        run: git ls-files '*.sh'
+
+      # bash -n лише читає скрипт і перевіряє синтаксис, нічого не запускаючи.
+      # Перевіряємо всі файли, а помилку запам'ятовуємо в failed
+      - name: Check syntax (bash -n)
+        run: |
+          failed=0
+          for file in $(git ls-files '*.sh'); do
+            if bash -n "$file"; then
+              echo "OK: $file"
+            else
+              failed=1
+            fi
+          done
+          exit $failed
+
+      # ShellCheck є на ubuntu-latest; -S error показує лише помилки
+      - name: Check scripts (ShellCheck)
+        run: shellcheck -S error $(git ls-files '*.sh')

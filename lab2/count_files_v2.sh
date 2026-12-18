@@ -1,4 +1,3 @@
-
 #!/bin/bash
 echo "Lab 2"
 
