@@ -1,307 +1,362 @@
 # Linux Lab Scripts
 
-Bash scripts, packages and notes for the laboratory works in the course **"System Programming and Operating System Administration"**.
+Скрипти, пакети й нотатки до лабораторних робіт з курсу **«Системне програмування та адміністрування ОС»**.
 
-The main project of the course is `count-files` — a Bash utility that counts regular files in a directory. It starts as a simple script in Lab 2, goes to GitHub in Lab 3, and becomes an RPM package (Lab 4) and a DEB package published in a Launchpad PPA (Lab 5).
-
-## Repository structure
-
-```
-.
-├── .github/workflows/
-│   ├── main.yml                  # Lab 1: first GitHub Actions workflow
-│   └── syntax-check.yml          # Lab 3: syntax check of the scripts
-├── lab1/
-│   └── index.html                # Lab 1: test page for GitHub Pages
-├── lab2/
-│   ├── count_files.sh            # basic script: regular files in /etc
-│   ├── count_files_extended.sh   # files, directories and symbolic links
-│   └── count_files_v2.sh         # self-study version (-r, -e, directory, size)
-├── lab4/
-│   ├── count-files.spec          # RPM spec file, version 2.0
-│   ├── count-files-2.0/          # sources: script, config, man page
-│   ├── count-files-2.0.tar.gz    # Source0 for rpmbuild
-│   └── packages/                 # built .rpm and .src.rpm
-├── lab5/
-│   ├── count-files-1.0/          # sources with the debian/ directory
-│   └── packages/                 # built .deb packages
-├── screenshots/
-└── count_files_v3.sh             # latest version of the script
-```
+Головний проєкт курсу — `count-files`, Bash-утиліта, яка рахує звичайні файли в директорії. У лаб. 2 це простий скрипт, у лаб. 3 він потрапляє на GitHub, у лаб. 4 і 5 стає RPM- і DEB-пакетом, а в лаб. 6 обидва пакети збираються автоматично через GitHub Actions.
 
 ---
 
-## Lab 1 — GitHub account setup
+## Лаб. 1 — Обліковий запис на GitHub
 
-### Description
-
-A GitHub account was created and the profile was filled in. For working with remote repositories without a password, an SSH key was generated and added to GitHub, and Git was configured with the user name and email.
+Створено обліковий запис GitHub. Щоб працювати з репозиторієм без пароля, згенеровано SSH-ключ і додано його на GitHub, а в Git вказано ім'я та email.
 
 ```bash
-ssh-keygen -t ed25519 -C "vladnasinnuk@gmail.com"
+ssh-keygen -t ed25519 -C "vladnasinnuk@gmail.com"   # створити пару ключів
 eval "$(ssh-agent -s)"
 ssh-add ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub          # copied to Settings -> SSH and GPG keys
-ssh -T git@github.com              # "Hi ...! You've successfully authenticated"
+cat ~/.ssh/id_ed25519.pub        # цей ключ додається в Settings -> SSH and GPG keys
+ssh -T git@github.com            # перевірка підключення
 git config --global user.name  "Vlad Nasinnuk"
 git config --global user.email "vladnasinnuk@gmail.com"
 ```
 
-The private key `~/.ssh/id_ed25519` stays on the computer, and only the public key `.pub` is given to GitHub. GitHub checks that the client owns the matching private key, so the password is not needed for `git push`.
+Приватний ключ `~/.ssh/id_ed25519` залишається на комп'ютері, а GitHub отримує тільки публічний (`.pub`). Під час `git push` GitHub перевіряє, що в нас є відповідний приватний ключ, тому пароль не потрібен.
 
-### Self-study tasks
+### Самостійні завдання
 
-1. **First repository** — this repository.
-2. **README.md** — this file. It describes every lab and is updated after each one.
-3. **Two-factor authentication** — 2FA was enabled in **Settings -> Password and authentication**. <!-- TODO: check that this is true and write which method was used (authenticator app / SMS / passkey) -->
-4. **GitHub Actions and GitHub Pages**
-   - `.github/workflows/main.yml` (*My First Workflow*) is the first workflow. It runs on `push`, on `pull_request` to `main` and manually (`workflow_dispatch`), prints a message and shows information about the runner (`uname -a`, `pwd`).
-   - `lab1/index.html` is a test page for GitHub Pages. Pages publishes static HTML from a branch of the repository, without a server of our own. <!-- TODO: add the Pages link if the site was published -->
+1. **Перший репозиторій** — цей репозиторій.
+2. **README.md** — цей файл, він доповнюється після кожної лаби.
+3. **Двофакторна автентифікація** — увімкнено в **Settings -> Password and authentication**. <!-- TODO: перевірити й дописати спосіб (застосунок / SMS / passkey) -->
+4. **GitHub Actions і GitHub Pages**
+   - `.github/workflows/main.yml` («My First Workflow») — перший workflow. Запускається на `push`, на `pull_request` у `main` і вручну, виводить повідомлення та інформацію про систему (`uname -a`, `pwd`).
+   - `lab1/index.html` — тестова сторінка для GitHub Pages. Pages показує статичний HTML прямо з репозиторію, без власного сервера. <!-- TODO: додати посилання на сайт, якщо його опубліковано -->
 
 ---
 
-## Lab 2 — Bash script for counting files
+## Лаб. 2 — Bash-скрипт для підрахунку файлів
 
-### Description
+Скрипт рахує **звичайні файли** в директорії, а папки й символьні посилання не рахує. `find -maxdepth 1 -type f` знаходить файли тільки в самій директорії, а `wc -l` рахує рядки виводу, тобто кількість файлів.
 
-The script counts **regular files** in `/etc`. Directories and symbolic links are not counted. `find` with `-maxdepth 1 -type f` lists the files only in `/etc` itself, and `wc -l` counts the lines of its output.
-
-| File | What it does |
+| Файл | Що робить |
 |---|---|
-| `lab2/count_files.sh` | basic version from the lab instructions |
-| `lab2/count_files_extended.sh` | counts files, directories and symbolic links separately, uses the function `count_items` |
-| `lab2/count_files_v2.sh` | version with all self-study tasks |
-| `count_files_v3.sh` | latest version, also reads the config file (used in the packages) |
+| `lab2/count_files.sh` | базова версія з методички, директорія задана змінною `TARGET_DIR` |
+| `lab2/count_files_extended.sh` | окремо рахує файли, директорії й символьні посилання в `/etc` (функція `count_items`) |
+| `lab2/count_files_v2.sh` | версія з усіма самостійними завданнями |
+| `count_files_v3.sh` (у корені) | та сама логіка, що й у `count_files_v2.sh` |
 
-### Usage
+Версія, яка ще й читає конфіг `/etc/count-files.conf`, лежить у пакетах (`lab4`–`lab6`).
 
 ```bash
 chmod +x lab2/*.sh
 ./lab2/count_files.sh
 ./lab2/count_files_extended.sh
-./lab2/count_files_v2.sh [-r] [-e extension] [directory]
+./lab2/count_files_v2.sh [-r] [-e розширення] [директорія]
 ```
 
-### Self-study tasks
+### Самостійні завдання
 
-All four tasks are done in `count_files_v2.sh`, and the same logic is used in `count_files_v3.sh` and in the packages.
+Усі 4 завдання зроблено в `count_files_v2.sh`. Ця ж логіка далі використовується в пакетах.
 
-| Task | Implementation |
+| Завдання | Як зроблено |
 |---|---|
-| 1. Files with a given extension | option `-e sh` -> `find ... -name "*.sh"`; the leading dot is removed, so `-e .sh` works too |
-| 2. Directory as a parameter | `TARGET_DIR="${1:-/etc}"` — the first argument, or `/etc` if it is empty |
-| 3. Recursive counting | option `-r` removes `-maxdepth 1` from the `find` arguments |
-| 4. Total size | `find -printf '%s\n'` prints the size of every file, `awk` adds them up |
+| 1. Файли з певним розширенням | опція `-e sh` -> `find ... -name "*.sh"`; крапка на початку прибирається, тому `-e .sh` теж працює |
+| 2. Директорія як параметр | `TARGET_DIR="${1:-/etc}"` — перший аргумент, а якщо його немає, то `/etc` |
+| 3. Рекурсивний підрахунок | опція `-r` прибирає `-maxdepth 1`, і `find` заходить у піддиректорії |
+| 4. Загальний розмір | `find -printf '%s\n'` виводить розмір кожного файлу, а `awk` їх додає |
 
-Options are parsed with `getopts`, and the `find` arguments are collected in a Bash array, so paths with spaces work correctly. The number of files is counted with `find -printf '.' | wc -c` — one dot per file — so the result is correct even if a file name contains a line break.
+Опції розбирає `getopts`, а аргументи для `find` збираються в масив, тому шляхи з пробілами працюють правильно. Кількість файлів рахується як `find -printf '.' | wc -c` (одна крапка на файл), тому результат правильний, навіть якщо в імені файлу є перенесення рядка.
 
-Result of the self-study version for the directory `lab2` with `-r` and `-e sh`:
+Результат для директорії `lab2` з `-r` і `-e sh`:
 
-<img src="screenshots/L2_newScriptResult.png" width="290" alt="Lab 2 script result">
+<img src="screenshots/L2_newScriptResult.png" width="290" alt="Результат скрипта лаб. 2">
 
 ---
 
-## Lab 3 — Uploading the project to GitHub
+## Лаб. 3 — Завантаження проєкту на GitHub
 
-### Description
-
-A remote repository was created on GitHub and connected to the local project over SSH. The files were added to the staging area, committed and pushed to the `main` branch.
+На GitHub створено репозиторій і підключено його до локального проєкту через SSH. Файли додано в індекс (staging area), закомічено й відправлено в гілку `main`.
 
 ```bash
 git init
 git add README.md lab2/
 git commit -m "Initial commit: add count_files script"
 git branch -M main
-git remote add origin git@github.com:USERNAME/REPOSITORY.git
-git push -u origin main
+git remote add repos git@github.com:vlaaaaadislave/Lab.git
+git push -u repos main
 ```
 
-`-u` links the local `main` to `origin/main`, so later a plain `git push` and `git pull` are enough.
+`repos` — це назва віддаленого репозиторію (у методичці він називається `origin`). `-u` зв'язує локальну гілку `main` з `repos/main`, тому далі достатньо просто `git push` і `git pull`.
 
-### Self-study tasks
+### Самостійні завдання
 
-1. **Changes and new commits** — the script was changed several times (options, size, config file), and each change was saved with its own commit.
-2. **Branch and merge** — the branch `b1` was created, a commit was made in it and the branch was merged into `main`. The file `f1.txt` comes from this branch.
+1. **Зміни й нові коміти** — скрипт змінювався кілька разів (опції, розмір, конфіг), і кожна зміна збережена окремим комітом.
+2. **Гілка і злиття** — створено гілку `b1`, у ній зроблено коміт, а потім гілку злито з `main`. Файл `f1.txt` з'явився саме з цієї гілки.
    ```bash
    git switch -c b1
    git add f1.txt && git commit -m "Add f1.txt in branch b1"
    git switch main
    git merge b1
    ```
-3. **`git diff` and `git show`**
-   - `git diff` — changes in the working directory that are not staged yet;
-   - `git diff --staged` — changes that will go into the next commit;
-   - `git diff main b1` — difference between two branches;
-   - `git show <commit>` — author, date, message and changes of one commit;
-   - `git show HEAD:lab2/count_files.sh` — a file as it was in a given commit.
-4. **Automatic syntax check** — `.github/workflows/syntax-check.yml` runs on every `push` and `pull_request`. It checks every `.sh` file with `bash -n` (syntax only, the script is not run) and with `shellcheck -S error`, which also finds problems that `bash -n` misses, for example Windows line endings (CRLF) or a shebang that is not on the first line. <!-- TODO: add a screenshot of a successful run from the Actions tab -->
+3. **`git diff` і `git show`**
+   - `git diff` — зміни, які ще не додані в індекс;
+   - `git diff --staged` — зміни, які підуть у наступний коміт;
+   - `git diff main b1` — різниця між двома гілками;
+   - `git show <коміт>` — автор, дата, повідомлення й зміни одного коміту;
+   - `git show HEAD:lab2/count_files.sh` — файл у тому вигляді, який він мав у вказаному коміті.
+4. **Автоматична перевірка синтаксису** — workflow `.github/workflows/syntax-check.yml`:
+   - запускається на кожний `push` і `pull_request`, а також вручну;
+   - бере список усіх `.sh` у репозиторії через `git ls-files '*.sh'`;
+   - `bash -n` перевіряє синтаксис кожного скрипта, не запускаючи його. Перевіряються всі файли, і якщо хоч в одному є помилка, запуск стає червоним;
+   - `shellcheck -S error` знаходить помилки, які `bash -n` пропускає. Наприклад, у `lab2/count_files_v2.sh` і `count_files_v3.sh` першим був порожній рядок, а `#!/bin/bash` стояв на другому (помилка SC1128). Цей рядок видалено.
+
+   Щоб перевірити, що workflow справді ловить помилки, у репозиторій додано навмисно зламаний скрипт `count_files_v3_destroyed.sh` (без `do`, `fi` і закривних дужок). На ньому крок `bash -n` падає з помилкою `syntax error near unexpected token`. <!-- TODO: додати скріншот запуску Syntax Check з вкладки Actions -->
 
 ---
 
-## Lab 4 — RPM package
+## Лаб. 4 — RPM-пакет
 
-### Description
+Скрипт запаковано в RPM-пакет `count-files` для Fedora / RHEL. Після встановлення він працює як команда `count_files` з будь-якої директорії. Пакет зібрано в **Fedora 45 у WSL** за допомогою `rpmbuild`.
 
-The script is packed into the RPM package `count-files` for Fedora / RHEL. After installation it works as the command `count_files` from any directory. The package was built in **Fedora 45 in WSL** with `rpmbuild`.
-
-| File | Purpose |
+| Файл | Призначення |
 |---|---|
-| `lab4/count-files.spec` | spec file: metadata, dependencies, `%install`, `%files`, scriptlets, changelog |
-| `lab4/count-files-2.0/count_files_v3.sh` | the script, installed as `/usr/bin/count_files` |
-| `lab4/count-files-2.0/count-files.conf` | config file, installed as `/etc/count-files.conf` |
-| `lab4/count-files-2.0/count_files.1` | man page, installed as `/usr/share/man/man1/count_files.1.gz` |
-| `lab4/packages/count-files-2.0-1.fc45.noarch.rpm` | built package |
-| `lab4/packages/count-files-2.0-1.fc45.src.rpm` | source package |
+| `lab4/count-files.spec` | spec-файл: опис пакета, залежності, встановлення файлів, скрипти, історія змін |
+| `lab4/count-files-2.0/count_files_v3.sh` | скрипт, встановлюється як `/usr/bin/count_files` |
+| `lab4/count-files-2.0/count-files.conf` | конфіг, встановлюється як `/etc/count-files.conf` |
+| `lab4/count-files-2.0/count_files.1` | man-сторінка, встановлюється як `/usr/share/man/man1/count_files.1.gz` |
+| `lab4/packages/` | зібрані `.rpm` і `.src.rpm` |
 
-### Build
+### Збірка
 
 ```bash
 sudo dnf install rpm-build rpmdevtools
-rpmdev-setuptree                                  # creates ~/rpmbuild/{SOURCES,SPECS,RPMS,...}
+rpmdev-setuptree                                   # створює ~/rpmbuild/{SOURCES,SPECS,RPMS,...}
 cp -r lab4/count-files-2.0 ~/rpmbuild/SOURCES/
 cd ~/rpmbuild/SOURCES && tar czvf count-files-2.0.tar.gz count-files-2.0
 cp lab4/count-files.spec ~/rpmbuild/SPECS/
-rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec    # -> RPMS/noarch/ and SRPMS/
+rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec     # -> RPMS/noarch/ і SRPMS/
 ```
 
-`BuildArch: noarch` — the package contains only a script, so it does not depend on the processor architecture. `%autosetup` unpacks `Source0`, and `%install` puts the files into `%{buildroot}`, from which the package is assembled.
+`BuildArch: noarch` означає, що в пакеті тільки скрипт, тому він не залежить від архітектури процесора. `%autosetup` розпаковує архів із джерелами, а `%install` кладе файли в `%{buildroot}`, з якого й збирається пакет.
 
-### Inspection, installation and removal
+### Перевірка, встановлення й видалення
 
 ```bash
-rpm -qip count-files-2.0-1.fc45.noarch.rpm        # package information
-rpm -qlp count-files-2.0-1.fc45.noarch.rpm        # files in the package
+rpm -qip count-files-2.0-1.fc45.noarch.rpm        # інформація про пакет
+rpm -qlp count-files-2.0-1.fc45.noarch.rpm        # файли в пакеті
 rpm -qp --scripts count-files-2.0-1.fc45.noarch.rpm
 sudo rpm -ivh --nosignature count-files-2.0-1.fc45.noarch.rpm
 count_files
 sudo rpm -e count-files
 ```
 
-`--nosignature` is used because the package is not signed with a GPG key, and newer versions of `rpm` check signatures by default. For a package built locally this is acceptable.
+`--nosignature` потрібен, бо пакет не підписаний GPG-ключем, а нові версії `rpm` за замовчуванням перевіряють підпис.
 
-Package metadata (`rpm -qip`):
+Інформація про пакет (`rpm -qip`):
 
-<img src="screenshots/L5_metaData.png" width="900" alt="rpm -qip output">
+<img src="screenshots/L5_metaData.png" width="900" alt="Вивід rpm -qip">
 
-### Self-study tasks
+### Самостійні завдання
 
-1. **Man page** — `count_files.1` is written in groff (`.TH`, `.SH NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `SEE ALSO`). It is installed to `%{_mandir}/man1/`, and `rpmbuild` compresses it to `.gz` automatically, so `%files` uses `count_files.1*`. After installation `man count_files` shows the help.
-2. **Config file** — `/etc/count-files.conf` sets `TARGET_DIR`, the directory that is checked when no argument is given. The directory is chosen in this order: command-line argument -> `TARGET_DIR` from the config -> `/etc`. In the spec the file is marked `%config(noreplace)`: if the user changes it, an upgrade does not overwrite it (the new version is saved as `.rpmnew`), and after removal the changed file is kept as `.rpmsave`.
-3. **`%pre` and `%post`** — `%pre` runs before the files are installed, `%post` runs after it. Both print a message, which shows when exactly they run. `rpm -qp --scripts` shows them in the package.
-4. **Version 2.0** — the package contains the new script with recursive search (`-r`), filtering by extension (`-e`), a directory argument and the total size, together with the config file and the man page. Upgrading from 1.0 to 2.0 is done with `rpm -Uvh`; `rpm -ivh` fails with a conflict, because `-i` only installs and cannot replace an installed version.
+1. **Man-сторінка** — `count_files.1` написана у форматі groff (розділи NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXAMPLES). Під час збірки `rpmbuild` сам стискає її в `.gz`, тому в `%files` записано `count_files.1*`. Після встановлення працює `man count_files`.
+2. **Конфігураційний файл** — `/etc/count-files.conf` задає `TARGET_DIR`, тобто директорію за замовчуванням. Директорія вибирається так: аргумент командного рядка -> `TARGET_DIR` з конфігу -> `/etc`. У spec файл позначено `%config(noreplace)`, тому оновлення не затирає змінений користувачем конфіг (нова версія зберігається як `.rpmnew`).
+3. **`%pre` і `%post`** — `%pre` виконується перед встановленням файлів, `%post` — після. Обидва виводять повідомлення, тож видно, коли саме вони спрацьовують. Переглянути їх можна через `rpm -qp --scripts`.
+4. **Версія 2.0** — пакет містить скрипт з `-r`, `-e`, директорією в аргументі й загальним розміром, а також конфіг і man-сторінку. Оновлення з 1.0 до 2.0 робиться через `rpm -Uvh`. `rpm -ivh` видає конфлікт, бо `-i` тільки встановлює і не замінює вже встановлену версію.
 
-### Notes
+### Примітки
 
-- In the package the first line of the script is `#!/usr/bin/bash` instead of `#!/bin/bash`, so the file is 4 bytes bigger than in the archive. Fedora changes shebangs automatically during the build (`brp-mangle-shebangs`), and this is why `/usr/bin/bash` also appears in the dependencies.
-- Files from `/mnt/c` have the mode `rwxrwxrwx`, because the Windows disk does not keep Linux permissions. `install -m 755` / `install -m 644` in `%install` set the correct modes in the package anyway.
+- У пакеті перший рядок скрипта — `#!/usr/bin/bash`, а не `#!/bin/bash`. Fedora змінює shebang автоматично під час збірки (`brp-mangle-shebangs`).
+- Файли з `/mnt/c` мають права `rwxrwxrwx`, бо диск Windows не зберігає права Linux. `install -m 755` і `install -m 644` у `%install` все одно ставлять у пакеті правильні права.
 
 ---
 
-## Lab 5 — DEB package
+## Лаб. 5 — DEB-пакет
 
-### Description
+Та сама утиліта запакована в DEB-пакет для Debian, Ubuntu і Linux Mint. Пакет зібрано в **Ubuntu у WSL** за допомогою `dpkg-buildpackage` і debhelper, а потім опубліковано в особистому архіві пакетів (PPA) на Launchpad.
 
-The same utility is packed into a DEB package for Debian-based distributions (Debian, Ubuntu, Linux Mint). The package was built in **Ubuntu in WSL** with `dpkg-buildpackage` and debhelper (compat 13), and then published in a personal package archive (PPA) on Launchpad.
-
-| File | Purpose |
+| Файл | Призначення |
 |---|---|
-| `debian/control` | package metadata and dependencies (`Depends: bash, coreutils, findutils`) |
-| `debian/changelog` | version history; the package version is taken from it |
-| `debian/rules` | Makefile with build rules: `dh $@` and installation of the script |
-| `debian/install` | installs `count-files.conf` to `/etc` |
-| `debian/postinst`, `debian/prerm` | maintainer scripts |
-| `debian/copyright`, `debian/source/format` | license and source format |
-| `count_files.sh`, `count-files.conf` | the script and the config file |
+| `debian/control` | опис пакета й залежності (`Depends: bash, coreutils, findutils`) |
+| `debian/changelog` | історія змін; з неї береться версія пакета |
+| `debian/rules` | правила збірки: `dh $@` і встановлення скрипта |
+| `debian/install` | встановлює `count-files.conf` в `/etc` |
+| `debian/postinst`, `debian/prerm` | скрипти, що виконуються після встановлення і перед видаленням |
+| `debian/copyright`, `debian/source/format` | ліцензія і формат джерел |
+| `count_files.sh`, `count-files.conf` | скрипт і конфіг |
 
-### Build
+Усі файли лежать у `lab5/count-files-1.0/`, а зібрані пакети — у `lab5/packages/`.
+
+### Збірка
 
 ```bash
 sudo apt install build-essential debhelper devscripts dh-make
 cd ~/deb-build/count-files-1.0
-dh_make --native --single --email vladnasinnuk@gmail.com -y   # template of debian/
+dh_make --native --single --email vladnasinnuk@gmail.com -y   # шаблон директорії debian/
 dpkg-buildpackage -us -uc -b                                  # -> ../count-files_1.0-1_all.deb
 ```
 
-`-us -uc` — do not sign the package, `-b` — build only the binary package. `Architecture: all` is the DEB analogue of `noarch`.
+`-us -uc` означає «не підписувати пакет», а `-b` — «зібрати тільки бінарний пакет». `Architecture: all` — це аналог `noarch` з RPM.
 
-### Inspection, installation and removal
+### Перевірка, встановлення й видалення
 
 ```bash
-dpkg -I count-files_1.0-1ubuntu1_all.deb      # metadata (control file)
-dpkg -c count-files_1.0-1ubuntu1_all.deb      # files in the package
+dpkg -I count-files_1.0-1ubuntu1_all.deb      # інформація про пакет
+dpkg -c count-files_1.0-1ubuntu1_all.deb      # файли в пакеті
 sudo dpkg -i count-files_1.0-1ubuntu1_all.deb
 count_files
 sudo apt remove count-files
 ```
 
-`dpkg -I` shows the control part of the package: `conffiles`, `control`, `md5sums` and the executable scripts `postinst` and `prerm` (marked with `*`), and then the package fields:
+`dpkg -I` показує службові файли пакета (`conffiles`, `control`, `md5sums`, а також скрипти `postinst` і `prerm`, позначені `*`) і поля з `debian/control`:
 
-<img src="screenshots/L4_metaData.png" width="900" alt="dpkg-deb -I output">
+<img src="screenshots/L4_metaData.png" width="900" alt="Вивід dpkg-deb -I">
 
-The installed command with a directory argument, with `-r` and with `-e txt`:
+Встановлена команда з директорією в аргументі, з `-r` і з `-e txt`:
 
-<img src="screenshots/L5_ScriptFromPackageResult.png" width="776" alt="count_files from the DEB package">
+<img src="screenshots/L5_ScriptFromPackageResult.png" width="776" alt="count_files з DEB-пакета">
 
-### Self-study tasks
+### Самостійні завдання
 
-1. **Config file** — `count-files.conf` is installed to `/etc/count-files.conf` by `debian/install`. `dh_installdeb` marks every file in `/etc` as a **conffile** automatically, so changes made by the user are kept on upgrade. `apt remove` removes the program but keeps the config (the package state becomes `rc`), and `apt purge` removes the config too.
-2. **`postinst` and `prerm`** — `postinst` runs after installation and prints how to run the program, `prerm` runs before removal and prints a message. Both use `set -e`, so an error stops the script. `dpkg -I` shows both scripts in the control archive of the package.
-3. **PPA on Launchpad** — the package is published in `ppa:vlaaaaaaaaaadd/count-files`. A PPA accepts only a **signed source package**, and Launchpad builds the `.deb` on its own servers:
-   1. a Launchpad account was created, and a GPG key was generated, uploaded to `keyserver.ubuntu.com` and confirmed in Launchpad;
-   2. a new changelog entry `1.0-1ubuntu1` was added for the Ubuntu series `resolute` (26.04) — Launchpad accepts only Ubuntu series names, not `unstable`;
-   3. the signed source package was built with `dpkg-buildpackage -S -sa` and uploaded with `dput ppa:vlaaaaaaaaaadd/count-files ../count-files_1.0-1ubuntu1_source.changes`;
-   4. Launchpad built the package, and it appeared in the list of published packages.
+1. **Конфігураційний файл** — `count-files.conf` встановлюється в `/etc/count-files.conf` через `debian/install`. Усі файли в `/etc` debhelper автоматично позначає як conffiles, тому зміни користувача зберігаються після оновлення. `apt remove` видаляє програму, але лишає конфіг, а `apt purge` видаляє і його.
+2. **`postinst` і `prerm`** — `postinst` виконується після встановлення й підказує, як запустити програму, а `prerm` виконується перед видаленням і виводить повідомлення. В обох є `set -e`, тож будь-яка помилка зупиняє скрипт.
+3. **PPA на Launchpad** — пакет опубліковано в `ppa:vlaaaaaaaaaadd/count-files`. PPA приймає тільки **підписаний пакет з джерелами**, а `.deb` Launchpad збирає на своїх серверах сам:
+   1. створено акаунт на Launchpad, згенеровано GPG-ключ, завантажено його на `keyserver.ubuntu.com` і підтверджено в Launchpad;
+   2. у changelog додано версію `1.0-1ubuntu1` для Ubuntu `resolute` (26.04), бо Launchpad приймає тільки назви версій Ubuntu, а не `unstable`;
+   3. підписаний пакет з джерелами зібрано через `dpkg-buildpackage -S -sa` і завантажено командою `dput ppa:vlaaaaaaaaaadd/count-files ../count-files_1.0-1ubuntu1_source.changes`;
+   4. Launchpad зібрав пакет, і він з'явився в списку опублікованих.
 
-   Install from the PPA:
+   Встановлення з PPA:
    ```bash
    sudo add-apt-repository ppa:vlaaaaaaaaaadd/count-files
    sudo apt update
    sudo apt install count-files
-   apt policy count-files          # shows ppa.launchpadcontent.net as the source
+   apt policy count-files          # джерелом буде ppa.launchpadcontent.net
    ```
-   <img src="screenshots/L5_publishedPackage.png" width="900" alt="count-files in the Launchpad PPA">
+   <img src="screenshots/L5_publishedPackage.png" width="900" alt="count-files у PPA на Launchpad">
 
-4. **RPM vs DEB** — see the table below.
+4. **Порівняння RPM і DEB** — у таблиці нижче.
 
-### RPM vs DEB
+### RPM і DEB
 
-| | RPM (Lab 4) | DEB (Lab 5) |
+| | RPM (лаб. 4) | DEB (лаб. 5) |
 |---|---|---|
-| Distributions | Fedora, RHEL, AlmaLinux | Debian, Ubuntu, Linux Mint |
-| Package description | one `.spec` file | `debian/` directory with several files |
-| Metadata | spec header (`Name`, `Version`, `Summary`) | `debian/control` |
-| Dependencies | `Requires`, `BuildRequires` | `Depends`, `Build-Depends` |
-| Build instructions | `%prep`, `%build`, `%install` | `debian/rules` (Makefile + debhelper) |
-| File list | listed explicitly in `%files` | collected automatically from `debian/<package>/` |
-| Changelog | `%changelog` in the spec | `debian/changelog` (strict format) |
-| Config files | marked with `%config(noreplace)` | files in `/etc` become conffiles automatically |
-| Install scripts | `%pre`, `%post`, `%preun`, `%postun` | `preinst`, `postinst`, `prerm`, `postrm` |
-| Script argument | number of installed versions (`1` = install, `0` = removal) | action name (`configure`, `remove`, `upgrade`) |
-| Build environment | common tree `~/rpmbuild/` | `debian/` inside the project |
-| Build tool | `rpmbuild -ba` | `dpkg-buildpackage` |
-| Template | `rpmdev-newspec` | `dh_make` |
-| Linter | `rpmlint` | `lintian` |
-| Low / high level tools | `rpm` / `dnf` | `dpkg` / `apt` |
-| Info / contents | `rpm -qip` / `rpm -qlp` | `dpkg -I` / `dpkg -c` |
-| Config removal | changed config is kept as `.rpmsave` | `remove` keeps it, `purge` deletes it |
-| Arch-independent | `BuildArch: noarch` | `Architecture: all` |
-| File name | `count-files-2.0-1.fc45.noarch.rpm` | `count-files_1.0-1_all.deb` |
-| Personal repository | COPR (Fedora) | PPA (Launchpad) |
+| Дистрибутиви | Fedora, RHEL, AlmaLinux | Debian, Ubuntu, Linux Mint |
+| Опис пакета | один файл `.spec` | директорія `debian/` з кількома файлами |
+| Залежності | `Requires`, `BuildRequires` | `Depends`, `Build-Depends` |
+| Інструкції збірки | `%prep`, `%build`, `%install` | `debian/rules` (Makefile + debhelper) |
+| Список файлів | вказується вручну в `%files` | збирається автоматично з `debian/<пакет>/` |
+| Історія змін | `%changelog` у spec | `debian/changelog` (суворий формат) |
+| Конфіги | позначаються `%config(noreplace)` | файли в `/etc` стають conffiles автоматично |
+| Скрипти встановлення | `%pre`, `%post`, `%preun`, `%postun` | `preinst`, `postinst`, `prerm`, `postrm` |
+| Інструмент збірки | `rpmbuild -ba` | `dpkg-buildpackage` |
+| Низький / високий рівень | `rpm` / `dnf` | `dpkg` / `apt` |
+| Незалежність від архітектури | `BuildArch: noarch` | `Architecture: all` |
+| Особистий репозиторій | COPR (Fedora) | PPA (Launchpad) |
 
-- RPM keeps everything in one file, so a small package is described faster, but every installed file has to be listed in `%files`.
-- DEB splits the description into several files, and debhelper does more automatically: the file list, conffiles, documentation and parts of the maintainer scripts.
-- DEB is stricter about formatting: the date and the two spaces in `debian/changelog`, tabs in `debian/rules`, leading spaces in the description in `debian/control`.
+- У RPM усе в одному файлі, тому невеликий пакет описати швидше, але кожен встановлений файл треба вказати в `%files`.
+- У DEB опис розбитий на кілька файлів, зате debhelper багато робить сам: список файлів, conffiles, документацію.
+- DEB суворіший до формату: дата й два пробіли в `debian/changelog`, табуляція в `debian/rules`, пробіл на початку рядків опису в `debian/control`.
 
-### Changes compared to the lab instructions
+### Відмінності від методички
 
-1. **`debian/install` is used only for the config.** Its second field is a target *directory*, not a new file name. The line `count_files.sh usr/bin/count_files` from the instructions creates the directory `/usr/bin/count_files/` and conflicts with the file already installed by `override_dh_auto_install` (`dh_install: error: mkdir debian/count-files/usr/bin/count_files: File exists`). The script is installed only by `debian/rules`, and `debian/install` contains `count-files.conf etc/`.
-2. **The package is built in the Linux home directory, not on the Windows disk.** On `/mnt/c` all files are executable and `chmod -x` has no effect. debhelper runs an executable `debian/install` as a program (dh-exec), so the build failed with `Can't exec "/mnt/c/Users/vladn/OneDrive/Рабочий"` — the path contains a space.
-3. **Date in `debian/changelog`** is written in the RFC 2822 format (`+0200` instead of `GMT`, as `date -R` prints it), otherwise debhelper reports `badly formatted trailer line`.
-4. **Template files from `dh_make`** (`*.ex`, `README.*`, `*.docs`) were removed, because some of them get into the package.
-5. **For the PPA** the source format is `3.0 (quilt)`, the version is `1.0-1ubuntu1` and the distribution is `resolute`.
+1. **`debian/install` використовується тільки для конфігу.** Другий параметр у ньому — це директорія, а не нове ім'я файлу. Рядок `count_files.sh usr/bin/count_files` з методички створював директорію `/usr/bin/count_files/`, і збірка падала з помилкою `File exists`. Тому скрипт встановлюється тільки через `debian/rules`, а в `debian/install` записано `count-files.conf etc/`.
+2. **Пакет збирається в домашній директорії Linux, а не на диску Windows.** На `/mnt/c` усі файли виконувані, тому debhelper намагався запустити `debian/install` як програму, і збірка падала.
+3. **Дата в `debian/changelog`** записана у форматі `date -R` (`+0200`, а не `GMT`), інакше debhelper видає помилку `badly formatted trailer line`.
+4. **Зайві шаблонні файли від `dh_make`** (`*.ex`, `README.*`, `*.docs`) видалено, бо частина з них потрапляла в пакет.
+5. **Для PPA** формат джерел змінено на `3.0 (quilt)`, версію — на `1.0-1ubuntu1`, а дистрибутив — на `resolute`.
 
 ---
 
-## Author
+## Лаб. 6 — GitHub Actions для збірки пакетів
+
+Workflow `.github/workflows/build-packages.yml` автоматично збирає RPM- і DEB-пакети після кожного `push` і `pull_request` у `main`, а також за кнопкою на вкладці **Actions**. Спочатку перевіряється скрипт, потім збираються пакети, і вони зберігаються як **артефакти** запуску. Коли на GitHub відправляється тег `v*`, пакети ще й публікуються в **релізі**.
+
+| Файл | Призначення |
+|---|---|
+| `.github/workflows/build-packages.yml` | сам workflow |
+| `lab6/count_files.sh` | скрипт (той самий, що в лаб. 4 і 5), з нього збираються обидва пакети |
+| `lab6/count-files.conf` | конфіг `/etc/count-files.conf` |
+| `lab6/count_files.1` | man-сторінка (тільки в RPM, як у лаб. 4) |
+| `lab6/packaging/rpm/count-files.spec` | spec-файл з лаб. 4 |
+| `lab6/packaging/deb/debian/` | директорія `debian/` з лаб. 5 |
+| `lab6/tests/test_count_files.sh` | тести скрипта |
+
+### Як влаштований workflow
+
+```
+push у main / pull request / ручний запуск / тег v*
+                        |
+                      test
+              /                  \
+       build-rpm                  build-deb
+  fedora:44, fedora:45     debian:13, ubuntu:24.04, ubuntu:26.04
+              \                  /
+                     release            (тільки для тегів v*)
+```
+
+| Поняття | Що це в цьому workflow |
+|---|---|
+| Workflow | файл `build-packages.yml` — увесь автоматичний процес |
+| Event (подія) | що запускає workflow: `push`, `pull_request`, `workflow_dispatch` (ручний запуск), тег `v*` |
+| Job | окрема задача: `test`, `build-rpm`, `build-deb`, `release` |
+| Step (крок) | одна дія всередині job, наприклад `Build RPM` |
+| Action | готовий компонент: `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact`, `actions/cache` |
+| Runner | віртуальна машина `ubuntu-latest`, на якій виконується job; збірки йдуть усередині Docker-контейнера потрібного дистрибутива |
+| Artifact | файли, які лишаються після запуску, тут — зібрані пакети |
+
+`needs:` задає порядок. `build-rpm` і `build-deb` мають `needs: test`, тому починаються тільки після успішних тестів і йдуть паралельно. `release` чекає на обидві збірки. Кожен job стартує на чистій машині, тому спочатку робить `actions/checkout` (завантажує код репозиторію) і сам встановлює потрібні інструменти.
+
+Що робить кожен job:
+
+- **test** — встановлює ShellCheck, перевіряє скрипт через `bash -n` і `shellcheck -S error` та запускає тести.
+- **build-rpm** (контейнер `fedora:44` або `fedora:45`) — ті самі кроки, що в лаб. 4: встановлює `rpm-build` і `rpmdevtools`, пакує скрипт, конфіг і man-сторінку в `count-files-2.0.tar.gz`, копіює spec і запускає `rpmbuild -ba`.
+- **build-deb** (контейнер `debian:13`, `ubuntu:24.04` або `ubuntu:26.04`) — ті самі кроки, що в лаб. 5: встановлює `build-essential` і `debhelper`, складає скрипт, конфіг і `debian/` у `build/count-files-1.0/` і запускає `dpkg-buildpackage -us -uc -b`.
+- **release** — тільки для тегів `v*`: завантажує всі пакети й створює реліз.
+
+Після збірки кожен job встановлює свій пакет і запускає `count_files /etc`, тож якщо пакет зламаний, запуск стане червоним. Потім пакети копіюються в `artifacts/` і завантажуються на GitHub. Через `if-no-files-found: error` запуск падає, якщо пакет не з'явився. До назви `.deb` додається дистрибутив (наприклад, `debian-13-count-files_1.0-1ubuntu1_all.deb`), бо інакше всі три файли мали б однакову назву.
+
+### Як запустити й перевірити
+
+- **Автоматично** — після `git push` у `main`: **Actions -> Build Packages**.
+- **Вручну** — **Actions -> Build Packages -> Run workflow** (працює завдяки `workflow_dispatch`).
+- **Пакети** — внизу сторінки запуску, у розділі **Artifacts**: 5 zip-архівів (2 RPM і 3 DEB).
+- **Чи працює пакет** — у будь-якому job збірки крок **Install and run the package** показує вивід `count_files /etc`.
+
+Запуск для тегу `v1.0`: усі jobs зелені, включно з `release`, і 5 артефактів:
+
+<img src="screenshots/L6_build.png" width="900" alt="Успішний запуск Build Packages">
+
+### Самостійні завдання
+
+1. **Job для тестування** — job `test`. Тестовий скрипт створює тимчасову директорію з відомими файлами (два `.txt` і один `.sh`, ще один `.txt` у піддиректорії, символьне посилання та порожня директорія з пробілом у назві) і перевіряє 12 випадків: кількість файлів, загальний розмір, `-r`, `-e txt`, `-e .txt`, директорію з пробілом, а також помилки для неіснуючої директорії, невідомої опції та `-e` без значення. Якщо хоч один тест не пройде, пакети не збираються. Локально тести запускаються командою `bash lab6/tests/test_count_files.sh`.
+
+2. **Релізи** — workflow запускається й для тегів `v*`, і тоді виконується job `release` (`if: startsWith(github.ref, 'refs/tags/v')`). Він завантажує всі артефакти й створює реліз командою `gh release create`. Дозвіл `contents: write` дано тільки цьому job, а токен `GITHUB_TOKEN` GitHub створює сам для кожного запуску, тож жодних секретів не потрібно.
+   ```bash
+   git tag v1.0
+   git push repos v1.0       # звичайний git push теги не відправляє
+   ```
+   Тег — це версія релізу на GitHub, а версії самих пакетів беруться з spec і `debian/changelog` (RPM `2.0-1`, DEB `1.0-1ubuntu1`). У релізі `count-files v1.0` є 2 RPM (Fedora 44 і 45) і 3 DEB, а архіви `Source code` GitHub додає сам:
+
+   <img src="screenshots/L6_release.png" width="900" alt="Реліз count-files v1.0">
+
+3. **Матриця збірки** — `strategy.matrix` запускає окремий job для кожного значення: `build-rpm` для Fedora 44 і 45, `build-deb` для Debian 13, Ubuntu 24.04 і 26.04, тобто 5 збірок паралельно. Значення з матриці підставляється в `container:`, тому збірка йде всередині саме цього дистрибутива. `fail-fast: false` дозволяє іншим збіркам завершитися, навіть якщо одна впала. RPM-файли відрізняються суфіксом дистрибутива (`.fc44`, `.fc45`), а до DEB-файлів додається назва дистрибутива.
+
+4. **Кешування** — `actions/cache` наприкінці job зберігає завантажені `.deb`-залежності (`/var/cache/apt/archives/*.deb`), а в наступному запуску відновлює їх, тож `apt-get` не завантажує їх знову. Образи Debian/Ubuntu після встановлення видаляють завантажені пакети (налаштування `/etc/apt/apt.conf.d/docker-clean`), тому цей файл спочатку прибирається. Ключ кешу складається з назви дистрибутива та хешу `debian/control`, де перелічені залежності для збірки. Якщо вони зміняться, створиться новий кеш.
+   - У першому запуску крок **Cache apt packages** пише `Cache not found`, а в наступних — `Cache restored from key: apt-...`.
+   - Список кешів: **Actions -> Caches**. Їх три, по одному на дистрибутив, кожен приблизно 110–120 МБ, бо `build-essential` тягне за собою компілятор та інші пакети.
+   - Збірки RPM кешу не мають, вони щоразу встановлюють інструменти через `dnf`.
+
+   <img src="screenshots/L6_cahes.png" width="900" alt="Кеші apt у GitHub Actions">
+
+### Відмінності від методички
+
+1. **Файли лежать у `lab6/`**, бо в репозиторії для кожної лаби своя папка. Сам workflow лежить у `.github/workflows/` у корені, бо GitHub шукає workflow тільки там.
+2. **RPM збирається з трьох файлів, а не з одного.** Spec версії 2.0 з лаб. 4 встановлює скрипт, конфіг і man-сторінку, тому всі три пакуються в `count-files-2.0.tar.gz`. У spec `count_files_v3.sh` замінено на `count_files.sh`, щоб обидва пакети збиралися з одного файлу.
+3. **У Fedora інструменти встановлюються до `checkout`.** Разом з ними ставляться `git` і `tar`, бо в мінімальному образі Fedora їх може не бути, а `checkout` і пакування джерел ними користуються.
+4. **DEB збирається в контейнері** (щоб працювала матриця) від імені `root`, тому `sudo` не потрібен. `devscripts` не встановлюється: `dpkg-buildpackage` уже є в `build-essential`.
+5. **`chmod +x debian/rules`** — Git на Windows не зберігає права на виконання, а `debian/rules` має бути виконуваним.
+
+---
+
+## Автор
 
 Vlad Nasinnuk — <vladnasinnuk@gmail.com>
