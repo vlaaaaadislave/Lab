@@ -1,0 +1,14 @@
+Source: count-files
+Section: utils
+Priority: optional
+Maintainer: Vlad <vladnasinnuk@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: count-files
+Architecture: all
+Depends: ${misc:Depends}, bash, coreutils, findutils
+Description: Count files in a directory
+ A utility for counting files in a directory.
+ Supports recursive search and filtering by file extension.

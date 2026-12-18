@@ -1,0 +1,176 @@
+name: Build Packages
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Check syntax
+        run: bash -n lab6/count_files.sh
+
+      - name: Run ShellCheck
+        run: shellcheck -S error lab6/count_files.sh lab6/tests/test_count_files.sh
+
+      - name: Run tests
+        run: bash lab6/tests/test_count_files.sh
+
+  build-rpm:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: [ 44, 45 ]
+    container: fedora:${{ matrix.fedora }}
+    steps:
+      - name: Install build tools
+        run: dnf install -y git nodejs rpm-build rpmdevtools tar
+
+      - uses: actions/checkout@v4
+
+      - name: Setup RPM build environment
+        run: rpmdev-setuptree
+
+      - name: Prepare sources
+        run: |
+          mkdir -p ~/rpmbuild/SOURCES/count-files-2.0
+          cp lab6/count_files.sh lab6/count-files.conf lab6/count_files.1 ~/rpmbuild/SOURCES/count-files-2.0/
+          cd ~/rpmbuild/SOURCES
+          tar czvf count-files-2.0.tar.gz count-files-2.0
+
+      - name: Copy spec file
+        run: cp lab6/packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
+
+      - name: Build RPM
+        run: rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
+
+      - name: Install and run the package
+        run: |
+          dnf install -y ~/rpmbuild/RPMS/noarch/*.rpm
+          rpm -qi count-files
+          count_files /etc
+
+      - name: Prepare RPM artifacts
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts/rpm"
+          cp ~/rpmbuild/RPMS/noarch/*.rpm "$GITHUB_WORKSPACE/artifacts/rpm/"
+
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package-fedora-${{ matrix.fedora }}
+          path: artifacts/rpm/*.rpm
+          if-no-files-found: error
+
+  build-deb:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian-13
+            image: debian:13
+          - name: ubuntu-24.04
+            image: ubuntu:24.04
+          - name: ubuntu-26.04
+            image: ubuntu:26.04
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keep downloaded packages
+        run: rm -f /etc/apt/apt.conf.d/docker-clean
+
+      - name: Cache apt packages
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-${{ matrix.name }}-${{ hashFiles('lab6/packaging/deb/debian/control') }}
+
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y build-essential debhelper
+
+      - name: Prepare build directory
+        run: |
+          mkdir -p build/count-files-1.0
+          cp lab6/count_files.sh lab6/count-files.conf build/count-files-1.0/
+          cp -r lab6/packaging/deb/debian build/count-files-1.0/
+          chmod +x build/count-files-1.0/debian/rules
+
+      - name: Build DEB
+        run: |
+          cd build/count-files-1.0
+          dpkg-buildpackage -us -uc -b
+
+      - name: Install and run the package
+        run: |
+          apt-get install -y ./build/*.deb
+          dpkg -s count-files
+          count_files /etc
+
+      - name: Prepare DEB artifacts
+        run: |
+          mkdir -p "artifacts/deb"
+          for package in build/*.deb; do
+            cp "$package" "artifacts/deb/${{ matrix.name }}-$(basename "$package")"
+          done
+
+      - name: Upload DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-package-${{ matrix.name }}
+          path: artifacts/deb/*.deb
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-rpm, build-deb ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download RPM packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rpm-package-*
+          merge-multiple: true
+          path: release
+
+      - name: Download DEB packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deb-package-*
+          merge-multiple: true
+          path: release
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l release
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "count-files $GITHUB_REF_NAME" \
+            --generate-notes

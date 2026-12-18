@@ -1,0 +1,46 @@
+
+.TH COUNT_FILES 1 "December 2026" "count-files 2.0" "User Commands"
+.SH NAME
+count_files \- count regular files in a directory
+.SH SYNOPSIS
+.B count_files
+.RB [ \-r ]
+.RB [ \-e " extension" ]
+.RI [ directory ]
+.SH DESCRIPTION
+.B count_files
+counts regular files in the specified directory and calculates their total size in bytes.
+.PP
+By default, the program searches only in the specified directory, without entering subdirectories.
+If no directory is provided, the program uses /etc.
+.SH OPTIONS
+.TP
+.BR \-r
+Search recursively, including subdirectories.
+.TP
+.BI \-e " extension"
+Count only files with the specified extension.
+The leading dot is optional.
+.SH ARGUMENTS
+.TP
+.I directory
+Directory in which files will be counted.
+If omitted, /etc is used.
+.SH EXAMPLES
+.TP
+.B count_files
+Count files in /etc.
+.TP
+.B count_files -r /home/user
+Recursively count files in /home/user.
+.TP
+.B count_files -e txt /home/user
+Count only TXT files in /home/user.
+.TP
+.B count_files -r -e pdf /home/user
+Recursively count PDF files in /home/user.
+.SH AUTHOR
+Your Name
+.SH SEE ALSO
+.BR find (1),
+.BR bash (1)
