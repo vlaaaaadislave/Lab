@@ -1,0 +1,28 @@
+# Лаба 8: додаткові сервіси до Jenkins з lab7 (спершу запускається lab7)
+services:
+  # Самостійне 3: тестовий поштовий сервер; листи від Jenkins видно на http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - jenkins-net
+
+  # Самостійне 4: веб-сервер, що роздає репозиторій пакетів (його наповнює етап Publish)
+  # Apache показує вміст папки за замовчуванням: http://localhost:8081
+  packages-repo:
+    image: httpd:2.4
+    container_name: packages-repo
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ../lab7/jenkins_home/packages-repo:/usr/local/apache2/htdocs:ro
+    networks:
+      - jenkins-net
+
+# Підключаємося до вже створеної мережі з lab7, щоб Jenkins бачив ці контейнери за іменем
+networks:
+  jenkins-net:
+    external: true
+    name: lab7_jenkins-net

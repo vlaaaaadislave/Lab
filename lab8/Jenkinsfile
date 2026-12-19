@@ -1,0 +1,201 @@
+// Лаба 8: збірка, тестування і публікація пакетів count-files (скрипт і файли пакування з lab6)
+pipeline {
+    // Docker є тільки в jenkins-master (мітка built-in), тому pipeline виконується там.
+    // Етапи з "agent { docker ... }" запускають контейнер у тій самій робочій папці (reuseNode true).
+    agent { label 'built-in' }
+
+    environment {
+        PACKAGE_NAME = 'count-files'
+        SRC          = 'lab6'                              // де лежать скрипт і packaging/
+        NOTIFY_EMAIL = 'team@lab.local'                    // самостійне 3: кому надсилати лист
+        REPO_DIR     = '/var/jenkins_home/packages-repo'   // самостійне 4: папка репозиторію пакетів
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                sh 'ls -la'
+            }
+        }
+
+        // Самостійне 5: версія з останнього git-тегу (v1.0 -> 1.0), реліз = номер збірки Jenkins
+        stage('Version') {
+            steps {
+                script {
+                    env.PACKAGE_VERSION = sh(
+                        script: 'tag=$(git describe --tags --abbrev=0 --match "v*" 2>/dev/null || echo v1.0); echo "${tag#v}"',
+                        returnStdout: true
+                    ).trim()
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} v${env.PACKAGE_VERSION}-${env.BUILD_NUMBER}"
+                }
+                echo "Версія пакетів: ${env.PACKAGE_VERSION}-${env.BUILD_NUMBER}"
+            }
+        }
+
+        // Самостійне 1: статичний аналіз скриптів
+        stage('ShellCheck') {
+            agent {
+                docker {
+                    image 'koalaman/shellcheck-alpine:stable'
+                    reuseNode true
+                }
+            }
+            steps {
+                // SC1090: шлях до конфігу в змінній, тому ShellCheck не може його прочитати
+                sh 'shellcheck --exclude=SC1090 ${SRC}/count_files.sh ${SRC}/tests/test_count_files.sh'
+            }
+        }
+
+        stage('Test Script') {
+            steps {
+                sh 'chmod +x ${SRC}/count_files.sh'
+                sh 'bash -n ${SRC}/count_files.sh'
+                sh './${SRC}/count_files.sh'
+                sh 'bash ${SRC}/tests/test_count_files.sh'
+            }
+        }
+
+        // Самостійне 2: RPM і DEB збираються одночасно
+        stage('Build') {
+            parallel {
+                stage('Build RPM') {
+                    agent {
+                        docker {
+                            image 'fedora:latest'
+                            args '-u root'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh '''
+                            dnf install -y rpm-build rpmdevtools
+                            rpmdev-setuptree
+                            mkdir -p ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}
+                            cp ${SRC}/count_files.sh ${SRC}/count-files.conf ${SRC}/count_files.1 ~/rpmbuild/SOURCES/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+                            cd ~/rpmbuild/SOURCES
+                            tar czvf ${PACKAGE_NAME}-${PACKAGE_VERSION}.tar.gz ${PACKAGE_NAME}-${PACKAGE_VERSION}
+                            # Підставляємо у spec версію з тегу і номер збірки
+                            sed -e "s/^Version:.*/Version: ${PACKAGE_VERSION}/" -e "s/^Release:.*/Release: ${BUILD_NUMBER}%{?dist}/" ${WORKSPACE}/${SRC}/packaging/rpm/count-files.spec > ~/rpmbuild/SPECS/count-files.spec
+                            # Повідомлення в %pre і %post теж з новою версією
+                            sed -i "s/count-files 2.0/count-files ${PACKAGE_VERSION}/" ~/rpmbuild/SPECS/count-files.spec
+                            rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
+                            cp ~/rpmbuild/RPMS/noarch/*.rpm ${WORKSPACE}/
+                        '''
+                    }
+                }
+
+                stage('Build DEB') {
+                    agent {
+                        docker {
+                            image 'ubuntu:latest'
+                            args '-u root'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh '''
+                            apt-get update
+                            DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential debhelper
+                            # Збираємо в /tmp контейнера: jenkins_home лежить на диску Windows, де всі файли «виконувані»,
+                            # а виконуваний debian/install debhelper вважає скриптом і намагається запустити
+                            mkdir -p /tmp/build/${PACKAGE_NAME}-${PACKAGE_VERSION}
+                            cp ${SRC}/count_files.sh ${SRC}/count-files.conf /tmp/build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+                            cp -r ${SRC}/packaging/deb/debian /tmp/build/${PACKAGE_NAME}-${PACKAGE_VERSION}/
+                            cd /tmp/build/${PACKAGE_NAME}-${PACKAGE_VERSION}
+                            chmod -x debian/install
+                            chmod +x debian/rules
+                            # Версія DEB береться з першого рядка changelog: ставимо туди версію з тегу і номер збірки
+                            sed -i "1s/([^)]*)/(${PACKAGE_VERSION}-${BUILD_NUMBER})/" debian/changelog
+                            dpkg-buildpackage -us -uc -b
+                            cp ../*.deb ${WORKSPACE}/
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Test Installation') {
+            parallel {
+                stage('Test RPM Installation') {
+                    agent {
+                        docker {
+                            image 'oraclelinux:8'
+                            args '-u root'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh '''
+                            rpm -ivh ${PACKAGE_NAME}-*.rpm
+                            rpm -q ${PACKAGE_NAME}
+                            count_files
+                            rpm -e ${PACKAGE_NAME}
+                        '''
+                    }
+                }
+
+                stage('Test DEB Installation') {
+                    agent {
+                        docker {
+                            image 'ubuntu:latest'
+                            args '-u root'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh '''
+                            dpkg -i ${PACKAGE_NAME}_*.deb || apt-get install -f -y
+                            dpkg -s ${PACKAGE_NAME} | grep Version
+                            count_files
+                            apt-get remove -y ${PACKAGE_NAME}
+                        '''
+                    }
+                }
+            }
+        }
+
+        // Самостійне 4: кладемо пакети в репозиторій і оновлюємо його індекси
+        stage('Publish') {
+            agent {
+                docker {
+                    image 'fedora:latest'
+                    args '-u root'
+                    reuseNode true
+                }
+            }
+            steps {
+                sh '''
+                    dnf install -y createrepo_c dpkg-dev
+                    mkdir -p ${REPO_DIR}/rpm ${REPO_DIR}/deb
+                    cp ${PACKAGE_NAME}-*.rpm ${REPO_DIR}/rpm/
+                    cp ${PACKAGE_NAME}_*.deb ${REPO_DIR}/deb/
+                    createrepo_c ${REPO_DIR}/rpm
+                    cd ${REPO_DIR}/deb
+                    dpkg-scanpackages --multiversion . > Packages
+                    ls -l ${REPO_DIR}/rpm ${REPO_DIR}/deb
+                '''
+            }
+        }
+    }
+
+    post {
+        // Самостійне 3: лист з результатом (пошта Mailpit з lab8/docker-compose.yml)
+        always {
+            mail to: env.NOTIFY_EMAIL,
+                 subject: "${currentBuild.currentResult}: ${env.JOB_NAME} ${currentBuild.displayName}",
+                 body: "Результат: ${currentBuild.currentResult}\nВерсія: ${env.PACKAGE_VERSION}-${env.BUILD_NUMBER}\nЗбірка: ${env.BUILD_URL}"
+        }
+        success {
+            archiveArtifacts artifacts: '*.rpm, *.deb'
+            echo 'Build completed successfully!'
+        }
+        failure {
+            echo 'Build failed!'
+        }
+        // cleanup виконується після всіх інших post-блоків, тому архівування встигає забрати пакети
+        cleanup {
+            cleanWs()
+        }
+    }
+}
