@@ -2,7 +2,7 @@
 
 Скрипти, пакети й нотатки до лабораторних робіт з курсу **«Системне програмування та адміністрування ОС»**.
 
-Головний проєкт курсу — `count-files`, Bash-утиліта, яка рахує звичайні файли в директорії. У лаб. 2 це простий скрипт, у лаб. 3 він потрапляє на GitHub, у лаб. 4 і 5 стає RPM- і DEB-пакетом, а в лаб. 6 обидва пакети збираються автоматично через GitHub Actions.
+Головний проєкт курсу — `count-files`, Bash-утиліта, яка рахує звичайні файли в директорії. У лаб. 2 це простий скрипт, у лаб. 3 він потрапляє на GitHub, у лаб. 4 і 5 стає RPM- і DEB-пакетом, у лаб. 6 обидва пакети збираються автоматично через GitHub Actions, а в лаб. 7–8 — через Jenkins у Docker.
 
 ---
 
@@ -486,6 +486,153 @@ Console Output задачі `Test-Jenkins-Agents`:
 4. **Master працює від `root`** (`user: root`). Інакше користувач `jenkins` у контейнері отримує `permission denied` при зверненні до `/var/run/docker.sock`.
 5. **У Dockerfile Master прибрано `apt-transport-https` і `lsb-release`**: apt давно сам працює з https, а `get.docker.com` визначає систему за `/etc/os-release`.
 6. **У `jenkins-master` немає `ports`** (у методичці `8080:8080` і `50000:50000`). Jenkins відкривається через nginx на https://localhost, а агенти підключаються до порту `50000` всередині мережі `jenkins-net`, тому відкривати ці порти на Windows не потрібно.
+
+---
+
+## Лаб. 8 — Jenkins Pipeline
+
+Pipeline описаний у файлі `lab8/Jenkinsfile`, який лежить у репозиторії разом з кодом. Jenkins з лаб. 7 бере цей файл з GitHub і виконує етапи по черзі: перевіряє скрипт, паралельно збирає RPM і DEB, перевіряє встановлення пакетів і публікує їх у репозиторій пакетів. Наприкінці Jenkins надсилає лист з результатом.
+
+| Файл | Призначення |
+|---|---|
+| `lab8/Jenkinsfile` | сам pipeline |
+| `lab8/docker-compose.yml` | два додаткові контейнери: пошта `mailpit` і репозиторій пакетів `packages-repo` |
+| `lab6/count_files.sh`, `lab6/tests/`, `lab6/packaging/` | скрипт, тести, spec і `debian/` з лаб. 6, з них збираються пакети |
+
+### Як влаштований pipeline
+
+| Поняття | Що це в цьому Jenkinsfile |
+|---|---|
+| `pipeline` | кореневий блок, усередині весь опис |
+| `agent` | де виконується: увесь pipeline — на `jenkins-master` (`label 'built-in'`), а окремі етапи — у Docker-контейнері (`docker { image 'fedora:latest' }`) |
+| `environment` | змінні для всіх етапів: назва пакета, папка з джерелами (`lab6`), адреса для листа, папка репозиторію |
+| `stages` / `stage` | етапи: `Checkout`, `Version`, `ShellCheck`, `Test Script`, `Build`, `Test Installation`, `Publish` |
+| `steps` | команди етапу: `sh` (shell), `echo`, `checkout scm`, `script` (шматок Groovy-коду) |
+| `parallel` | етапи всередині виконуються одночасно |
+| `post` | дії після всіх етапів: лист, збереження артефактів, очищення робочої папки |
+
+Порядок етапів:
+
+```
+Checkout -> Version -> ShellCheck -> Test Script -> Build (RPM | DEB) -> Test Installation (RPM | DEB) -> Publish
+```
+
+Як працюють етапи в Docker:
+- Docker є тільки в контейнері `jenkins-master` (через `/var/run/docker.sock`, див. лаб. 7), тому pipeline виконується на ньому: `agent { label 'built-in' }`. `built-in` — стандартна мітка вузла Master.
+- Для етапу з `agent { docker { image '...' } }` Jenkins запускає поруч контейнер з потрібним образом, підключає до нього ту саму папку `jenkins_home` і виконує команди `sh` усередині. Після етапу контейнер видаляється.
+- `args '-u root'` — команди в контейнері виконуються від `root`, тому `dnf` і `apt-get` працюють без `sudo`.
+- `reuseNode true` — контейнер працює в тій самій робочій папці (workspace), що й увесь pipeline. Тому пакети, зібрані в `Build`, бачать етапи `Test Installation`, `Publish` і `archiveArtifacts`.
+
+Що робить кожен етап:
+
+- **Checkout** — `checkout scm` завантажує репозиторій з GitHub, `ls -la` показує файли.
+- **Version** — бере версію з останнього git-тегу (самостійне 5).
+- **ShellCheck** — статичний аналіз скриптів (самостійне 1).
+- **Test Script** — `bash -n` (перевірка синтаксису), запуск `count_files.sh` і 12 тестів з лаб. 6.
+- **Build** — паралельно: **Build RPM** у `fedora:latest` (`rpmbuild -ba`, як у лаб. 4) і **Build DEB** в `ubuntu:latest` (`dpkg-buildpackage`, як у лаб. 5). Готові `.rpm` і `.deb` копіюються в робочу папку.
+- **Test Installation** — паралельно: RPM встановлюється в `oraclelinux:8` (`rpm -ivh`), DEB — в `ubuntu:latest` (`dpkg -i`). В обох запускається `count_files`, а потім пакет видаляється.
+- **Publish** — кладе пакети в репозиторій (самостійне 4).
+- **post** — `always`: лист з результатом; `success`: `archiveArtifacts` зберігає `.rpm` і `.deb` на сторінці збірки; `failure`: повідомлення в лог; `cleanup`: `cleanWs()` очищає робочу папку.
+
+### Запуск
+
+1. Запустити Jenkins з лаб. 7 (термінал Ubuntu/WSL):
+   ```bash
+   cd "/mnt/c/Users/vladn/OneDrive/Рабочий стол/5 семестр/OS/testFolderForGitTests/lab7"
+   docker compose up -d
+   ```
+2. Запустити пошту й репозиторій пакетів. Вони підключаються до мережі `lab7_jenkins-net`, тому lab7 має бути вже запущена.
+   ```bash
+   cd ../lab8
+   docker compose up -d
+   ```
+   - http://localhost:8025 — Mailpit, тут видно листи від Jenkins;
+   - http://localhost:8081 — репозиторій пакетів, поки порожній.
+3. Налаштувати пошту в Jenkins: **Manage Jenkins -> System**.
+   - **Jenkins Location -> System Admin e-mail address**: `jenkins@lab.local` (від кого лист).
+   - **E-mail Notification -> SMTP server**: `mailpit`, у **Advanced** — **SMTP Port** `1025`, без логіна й без SSL.
+   - **Test configuration by sending test e-mail** на `team@lab.local` — лист має з'явитися в Mailpit.
+4. Закомітити й відправити `lab8/` на GitHub (крок 4 методички), бо Jenkins бере Jenkinsfile звідти:
+   ```bash
+   git add lab8/Jenkinsfile lab8/docker-compose.yml
+   git commit -m "Add Jenkinsfile for CI/CD pipeline"
+   git push repos main
+   ```
+5. Створити задачу: **New Item -> `count-files-pipeline` -> Pipeline**, у розділі **Pipeline**:
+   - Definition: **Pipeline script from SCM**;
+   - SCM: **Git**, Repository URL: `https://github.com/vlaaaaadislave/Lab.git` (репозиторій публічний, Credentials не потрібні);
+   - Branch Specifier: `*/main`;
+   - Script Path: `lab8/Jenkinsfile`.
+6. **Build Now**. Хід виконання видно на сторінці задачі або в Blue Ocean (https://localhost/blue), а лог кожного етапу — у **Console Output**. Перший запуск довший, бо Docker завантажує образи `fedora`, `ubuntu`, `oraclelinux` і `shellcheck`.
+
+### Перевірка
+
+Перша збірка (`#1`) впала ще до етапів, на отриманні Jenkinsfile, через помилку git (див. «Відмінності від методички», п. 8). Після виправлення успішною стала збірка `#3`, тому версія пакетів — `1.0-3`: `1.0` з тегу `v1.0`, а `3` — номер збірки.
+
+Збірка тривала близько 10 хвилин. Більшість часу займає встановлення `rpm-build`, `build-essential` і `debhelper` у контейнерах. Також між етапами бувають паузи: `jenkins_home` лежить у OneDrive на диску Windows, і Jenkins повільно зберігає туди свій стан.
+
+Схема збірки `#3` у Blue Ocean:
+- усі етапи зелені, а `Build` і `Test Installation` розділяються на дві паралельні гілки (RPM і DEB);
+- унизу видно кроки етапу `Publish` і блоку `post`: публікацію в репозиторій (`dnf install ... createrepo_c ...`), лист (`SUCCESS: count-files-pipeline #3 v1.0-3 — Mail`), збереження артефактів (`*.rpm, *.deb — Archive the artifacts`) і очищення робочої папки (`Delete workspace when build is done`, це `cleanWs()`).
+
+<img src="screenshots/L8_pipeline.png" width="900" alt="Схема pipeline в Blue Ocean">
+
+Сторінка збірки:
+- назва `#3 v1.0-3` задана в етапі `Version`;
+- у **Білд Артефакти** лежать обидва пакети, які зберіг `archiveArtifacts`;
+- **Revision** `661e266` — коміт з Jenkinsfile, який Jenkins узяв з GitHub.
+
+<img src="screenshots/L8_artifacts.png" width="700" alt="Сторінка збірки з артефактами">
+
+Лист у Mailpit (http://localhost:8025): від `jenkins@lab.local` до `team@lab.local`, у темі результат і версія, у тексті посилання на збірку. Нижче в списку — тестовий лист з кроку 3 «Запуску».
+
+<img src="screenshots/L8_email.png" width="900" alt="Лист від Jenkins у Mailpit">
+
+У репозиторії (http://localhost:8081) з'явилися папки `rpm/` (пакет і `repodata/`) і `deb/` (пакет і `Packages`). Пакет встановлюється з репозиторію в чистому контейнері, як звичайна програма:
+```bash
+docker run --rm --network lab7_jenkins-net fedora:latest \
+    dnf install -y --nogpgcheck --repofrompath=lab,http://packages-repo/rpm --repo=lab count-files
+
+docker run --rm --network lab7_jenkins-net ubuntu:latest sh -c \
+    'echo "deb [trusted=yes] http://packages-repo/deb ./" > /etc/apt/sources.list.d/lab.list &&
+     apt-get update && apt-get install -y count-files && count_files'
+```
+- `[trusted=yes]` і `--nogpgcheck` потрібні, бо пакети в репозиторії не підписані.
+- Під час `apt-get update` з'являються рядки `Ign: ... Release` і `Err: ... Packages`: apt шукає файл `Release` і стиснуті версії `Packages`, яких тут немає, а потім бере звичайний `Packages`.
+
+Результат другої команди:
+- apt завантажив `count-files_1.0-3_all.deb` з `http://packages-repo/deb` і встановив його (`Setting up count-files (1.0-3)`);
+- `postinst` вивів свої повідомлення, а `count_files` порахував файли в `/etc`;
+- рядки `debconf: ... falling back to frontend: Noninteractive` нічого не ламають: у контейнері немає терміналу, тому debconf не може нічого спитати й бере значення за замовчуванням.
+
+<img src="screenshots/L8_repo_install.png" width="900" alt="Встановлення count-files з репозиторію через apt">
+
+### Самостійні завдання
+
+1. **ShellCheck** — етап `ShellCheck` запускає `shellcheck` у контейнері `koalaman/shellcheck-alpine:stable` для `count_files.sh` і тестового скрипта. Якщо ShellCheck щось знайде, pipeline зупиниться й пакети не збиратимуться. Вимкнено одне правило, `SC1090`: скрипт підключає конфіг через `source "$CONFIG_FILE"`, а ShellCheck не може відкрити файл, шлях до якого в змінній.
+2. **Паралельна збірка** — етапи `Build RPM` і `Build DEB` лежать у блоці `parallel`, тому працюють одночасно, кожен у своєму контейнері. Так само паралельно йде перевірка встановлення. Наступний етап починається, тільки коли обидва паралельні етапи успішні.
+3. **Сповіщення на email** — у `post { always { mail ... } }` Jenkins надсилає лист після кожної збірки, успішної чи ні: у темі результат (`SUCCESS`/`FAILURE`), назва задачі й версія, у тексті посилання на збірку. Справжня пошта не використовується, а листи приймає тестовий поштовий сервер **Mailpit** з `lab8/docker-compose.yml`. Він приймає будь-які листи й показує їх у браузері, тому не потрібні ні паролі, ні справжні адреси. Для справжньої пошти в налаштуваннях Jenkins замість `mailpit` вказують SMTP-сервер поштового сервісу з логіном і паролем.
+4. **Публікація в репозиторій** — етап `Publish` у контейнері `fedora:latest`:
+   - копіює `.rpm` у `packages-repo/rpm/`, `.deb` — у `packages-repo/deb/`;
+   - оновлює індекси: `createrepo_c` створює `repodata/` для `dnf`, `dpkg-scanpackages` — файл `Packages` для `apt`.
+
+   Папка лежить у `jenkins_home/packages-repo`, і контейнер `packages-repo` (Apache) роздає її по HTTP. Пакети з кожної збірки додаються, тож у репозиторії лишаються всі версії. Як встановити пакет з репозиторію, показано в «Перевірці».
+5. **Тегування й версіонування** — версія пакетів береться з останнього git-тегу (`git describe --tags`): тег `v1.0` -> версія `1.0`. Номер збірки Jenkins стає релізом, тому кожна збірка дає нову версію (`1.0-1`, `1.0-2`, ...). Версія підставляється через `sed` у копію spec (`Version`, `Release` і повідомлення в `%pre`/`%post`) та в перший рядок `debian/changelog`, а збірка в Jenkins отримує назву `#N v1.0-N`. Щоб випустити нову версію, достатньо створити тег, і наступна збірка дасть `2.0-N`:
+   ```bash
+   git tag v2.0
+   git push repos v2.0       # заодно GitHub Actions з лаб. 6 створить реліз v2.0
+   ```
+
+### Відмінності від методички
+
+1. **Jenkinsfile лежить у `lab8/`, а не в корені**, бо в репозиторії для кожної лаби своя папка. Тому в задачі Script Path — `lab8/Jenkinsfile`. Скрипт і файли пакування беруться з `lab6/` (змінна `SRC`), а не копіюються ще раз.
+2. **`agent { label 'built-in' }` замість `agent any`.** Docker є тільки в `jenkins-master`. З `agent any` Jenkins міг би відправити збірку на агента з лаб. 7 (наприклад, `agent-python`), і етапи з `docker` впали б з `docker: not found`.
+3. **`reuseNode true` в етапах з `docker`.** Без нього кожен такий етап отримує окрему робочу папку (`workspace@2`), і зібрані пакети не потрапляють ні в етапи перевірки, ні в `archiveArtifacts`.
+4. **`cleanWs()` перенесено з `always` у `cleanup`.** Блоки `post` виконуються в порядку `always` -> `failure`/`success` -> `cleanup`. У методичці `always` очищав папку раніше, ніж `success` архівував пакети, і `archiveArtifacts` падав з `No artifacts found`.
+5. **RPM збирається з трьох файлів** (скрипт, конфіг, man-сторінка), як у лаб. 6, бо цього вимагає spec. Версія в spec і `changelog` підставляється через `sed` (самостійне 5), а `PACKAGE_VERSION` береться з тегу, а не задається в `environment`.
+6. **DEB збирається в `/tmp` контейнера, а не в робочій папці.** `jenkins_home` лежить на диску Windows, і там усі файли мають права `rwxrwxrwx`. Виконуваний `debian/install` debhelper вважає скриптом, намагається його запустити й падає (`debian/install (executable config) returned exit code 127`). У `/tmp` права працюють нормально, тому там `debian/install` робиться звичайним файлом (`chmod -x`), а `debian/rules` — виконуваним (`chmod +x`). Також не встановлюється `devscripts` (`dpkg-buildpackage` є в `build-essential`), а `DEBIAN_FRONTEND=noninteractive` не дає `apt-get` нічого питати.
+7. **У `Test Script` додано запуск тестів з лаб. 6**, а не тільки `bash -n` і запуск скрипта.
+8. **У Dockerfile Master додано `git config --system --add safe.directory '*'`** (`lab7/jenkins/master/Dockerfile`). Jenkins працює від `root`, а файли в `jenkins_home` на диску Windows належать користувачу `jenkins`. Через це git вважав папки «чужими» й перша збірка впала з `fatal: not in a git directory` (у самому git — `detected dubious ownership`). Цей рядок дозволяє git працювати з такими папками.
 
 ---
 
