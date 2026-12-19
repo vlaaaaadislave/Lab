@@ -282,17 +282,6 @@ Workflow `.github/workflows/build-packages.yml` автоматично збир�
 
 ### Як влаштований workflow
 
-```
-push у main / pull request / ручний запуск / тег v*
-                        |
-                      test
-              /                  \
-       build-rpm                  build-deb
-  fedora:44, fedora:45     debian:13, ubuntu:24.04, ubuntu:26.04
-              \                  /
-                     release            (тільки для тегів v*)
-```
-
 | Поняття | Що це в цьому workflow |
 |---|---|
 | Workflow | файл `build-packages.yml` — увесь автоматичний процес |
@@ -354,6 +343,163 @@ push у main / pull request / ручний запуск / тег v*
 3. **У Fedora інструменти встановлюються до `checkout`.** Разом з ними ставляться `git` і `tar`, бо в мінімальному образі Fedora їх може не бути, а `checkout` і пакування джерел ними користуються.
 4. **DEB збирається в контейнері** (щоб працювала матриця) від імені `root`, тому `sudo` не потрібен. `devscripts` не встановлюється: `dpkg-buildpackage` уже є в `build-essential`.
 5. **`chmod +x debian/rules`** — Git на Windows не зберігає права на виконання, а `debian/rules` має бути виконуваним.
+
+---
+
+## Лаб. 7 — Docker-середовище для Jenkins
+
+Jenkins запускається в Docker, і все описано в `lab7/docker-compose.yml`. Контейнери ділять роботу так:
+
+- **jenkins-master** — «начальник»: веб-інтерфейс, задачі, черга збірок;
+- **3 агенти** — «робітники», які виконують збірки, у кожного свої інструменти;
+- **nginx** — вхід у Jenkins через HTTPS;
+- **jenkins-backup** — резервні копії.
+
+```
+lab7/
+├── jenkins/
+│   ├── master/Dockerfile         Jenkins, Docker CLI і плагіни (git, pipeline, docker, Blue Ocean)
+│   ├── agent/Dockerfile          агент agent-1 для збірки (build-essential, rpm)
+│   ├── agent-python/Dockerfile   агент з Python (самостійне 1)
+│   └── agent-node/Dockerfile     агент з Node.js (самостійне 1)
+├── nginx/
+│   ├── nginx.conf                HTTPS-вхід у Jenkins (самостійне 4)
+│   └── certs/jenkins.crt         сертифікат (ключ jenkins.key у git не потрапляє)
+├── backup.sh                     резервне копіювання (самостійне 3)
+├── docker-compose.yml            усі контейнери разом
+└── .gitignore
+```
+
+Як це працює:
+
+```
+Браузер ──https://localhost──> nginx ──http──> jenkins-master <──порт 50000── агенти
+```
+
+- Усі контейнери в одній мережі `jenkins-net`, тому знаходять один одного за іменами (`jenkins-master`).
+- Назовні відкритий тільки nginx (порт `443`). Jenkins (`8080`) і порт для агентів (`50000`) доступні лише всередині мережі.
+- Агент сам підключається до Master через порт `50000` зі своїм ім'ям і **секретом**, який Jenkins видає під час створення вузла. Після цього Master передає йому задачі.
+- `/var/run/docker.sock` дає Jenkins доступ до Docker. Це знадобиться в лаб. 8 для етапів `agent { docker { ... } }`.
+
+### Запуск
+
+1. Встановити **Docker Desktop** з варіантом **WSL 2**. Потім у ньому відкрити **Settings -> Resources -> WSL Integration**, увімкнути **Ubuntu** і натиснути **Apply & restart**. Перевірка в терміналі Ubuntu:
+   ```bash
+   docker run --rm hello-world
+   ```
+2. Відкрити термінал Ubuntu (WSL) і перейти в папку `lab7`:
+   ```bash
+   cd "/mnt/c/Users/vladn/OneDrive/Рабочий стол/5 семестр/OS/testFolderForGitTests/lab7"
+   ```
+   Під час роботи тут з'являються `jenkins_home/`, `backups/` і `.env`, але в git вони не потрапляють (`.gitignore`).
+   Якщо в `nginx/certs` немає `jenkins.key` (наприклад, після `git clone`), треба створити сертифікат заново:
+   ```bash
+   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" \
+       -addext "subjectAltName=DNS:localhost" \
+       -keyout nginx/certs/jenkins.key -out nginx/certs/jenkins.crt
+   ```
+3. Зібрати образи й запустити Master, nginx і резервне копіювання. Перша збірка триває кілька хвилин.
+   ```bash
+   docker compose build
+   docker compose up -d jenkins-master nginx jenkins-backup
+   docker compose logs -f jenkins-master   # чекаємо "Jenkins is fully up and running", потім Ctrl+C
+   ```
+4. Відкрити **https://localhost**. Браузер попередить про самопідписаний сертифікат, тож треба натиснути «Додатково» -> «Перейти». Початковий пароль показує команда:
+   ```bash
+   docker exec jenkins-master cat /var/jenkins_home/secrets/initialAdminPassword
+   ```
+   Далі **Install suggested plugins** і створення адміністратора. Jenkins URL лишається `https://localhost/`.
+5. Створити 3 вузли: **Manage Jenkins -> Nodes -> New Node**, тип **Permanent Agent**.
+
+   | Name | Labels |
+   |---|---|
+   | `agent-1` | `rpm` |
+   | `agent-python` | `python` |
+   | `agent-node` | `nodejs` |
+
+   Для кожного вузла:
+   - Remote root directory: `/home/jenkins/agent`;
+   - Launch method: **Launch agent by connecting it to the controller**.
+
+   Після збереження Jenkins покаже на сторінці вузла команду для запуску агента. Секрет — це довгий рядок з літер і цифр у цій команді. Три секрети треба вписати у файл `.env` (`nano .env`):
+   ```
+   AGENT_SECRET=секрет_agent-1
+   PYTHON_AGENT_SECRET=секрет_agent-python
+   NODE_AGENT_SECRET=секрет_agent-node
+   ```
+   Потім запустити агентів:
+   ```bash
+   docker compose up -d
+   ```
+
+### Перевірка
+
+```bash
+docker compose ps                                     # 6 контейнерів працюють
+docker exec jenkins-master docker ps                  # Jenkins має доступ до Docker
+docker exec jenkins-agent rpmbuild --version          # інструменти agent-1
+docker exec jenkins-agent-python python3 --version    # інструменти agent-python
+docker exec jenkins-agent-node node --version         # інструменти agent-node
+curl -k -I https://localhost/login                    # HTTPS працює, код 200
+```
+
+Результат збірки образів і `docker compose ps`:
+- усі 4 образи зібрані (перша збірка тривала близько 6 хвилин);
+- Master, nginx і три агенти працюють (`Up`);
+- у `jenkins-master` порти `8080/tcp, 50000/tcp` без `0.0.0.0`, тобто вони доступні тільки всередині Docker-мережі;
+- nginx відкриває назовні лише `0.0.0.0:443->443/tcp`.
+
+`jenkins-backup` запущено пізніше окремою командою `docker compose up -d jenkins-backup`, тому на цьому знімку його ще немає.
+
+<img src="screenshots/L7_compose_ps.png" width="900" alt="Збірка образів і docker compose ps">
+
+На сторінці **Manage Jenkins -> Nodes** усі три агенти онлайн: Jenkins показує для них архітектуру, вільне місце й час відповіді. Якби агент не підключився, біля нього стояв би червоний хрестик, а в колонках — `N/A`.
+
+<img src="screenshots/L7_nodes.png" width="900" alt="Три агенти онлайн на сторінці Nodes">
+
+Щоб перевірити, що агенти справді виконують задачі, створено три задачі **New Item -> Freestyle project**:
+- у полі **Restrict where this project can be run** кожної задачі вказано мітку агента;
+- у кроці **Execute shell** — команди, які виводять ім'я контейнера (`hostname`), користувача (`whoami`) і версії інструментів.
+
+| Задача | Мітка (агент) | Що вивела |
+|---|---|---|
+| `Test-Jenkins-Agents` | `rpm` (`agent-1`) | Java 21, RPM 4.20.1 |
+| `Test-Python-Agent` | `python` (`agent-python`) | Python 3.13.5, pip 25.1.1 |
+| `Test-Node-Agent` | `nodejs` (`agent-node`) | Node.js v20.19.2, npm 9.2.0 |
+
+Усі три задачі завершились успішно, на знімку `Test-Node-Agent` ще має стару назву `nodejs`. Ліворуч у «Статус виконавців побудов» видно всі вузли: у кожного по 2 виконавці, і зараз вони вільні (`0/2`).
+
+<img src="screenshots/L7_jobs.png" width="900" alt="Три тестові задачі завершились успішно">
+
+Console Output задачі `Test-Jenkins-Agents`:
+- рядок `Building remotely on agent-1 (rpm)` показує, що задача виконувалась на агенті, а не на Master;
+- `hostname` — це ID контейнера `jenkins-agent`, `whoami` — користувач `jenkins`;
+- `rpm --version` показує, що інструменти з `jenkins/agent/Dockerfile` встановлені.
+
+<img src="screenshots/L7_agent_console.png" width="900" alt="Console Output задачі на agent-1">
+
+### Самостійні завдання
+
+1. **Додаткові агенти** — крім `agent-1` з інструментами збірки (`build-essential`, `rpm`) є `agent-python` (`python3`, `pip`) і `agent-node` (`nodejs`, `npm`). У кожного вузла своя мітка (`rpm`, `python`, `nodejs`). У задачі мітку вказують у **Restrict where this project can be run**, а в pipeline так: `agent { label 'python' }`. Так не треба ставити всі інструменти в один великий образ. Перевірено трьома тестовими задачами (див. «Перевірка»).
+2. **Дані на хості** — замість іменованого тому з методички використано папку `./jenkins_home` на хості. Налаштування, задачі й історія збірок лежать там звичайними файлами й нікуди не зникають після `docker compose down`. Перевірка: після `docker compose down` і `docker compose up -d` Jenkins не просить налаштовувати себе заново.
+3. **Резервне копіювання** — контейнер `jenkins-backup` запускає `backup.sh`. Одразу після старту, а далі раз на добу, скрипт пакує `jenkins_home` (без `workspace` і `plugins`) в архів `backups/jenkins_home-<дата>.tar.gz` і лишає 7 найновіших архівів. Перевірка: `ls backups` і `docker compose logs jenkins-backup`. Перший архів — `jenkins_home-2026-12-19_15-43.tar.gz`, близько 52 МБ. Час у назві вказано за UTC, тобто на 2 години менше, ніж за київським часом. Архів робиться «на ходу», поки Jenkins працює, тож файл, який Jenkins саме записує, може потрапити в архів недописаним. Для навчального стенда цього достатньо, а для надійної копії Jenkins на час архівації зупиняють або ставлять спеціальний плагін для бекапів.
+
+   Відновлення з архіву:
+   ```bash
+   docker compose stop jenkins-master
+   tar -xzf backups/jenkins_home-<дата>.tar.gz -C jenkins_home
+   docker compose start jenkins-master
+   ```
+4. **SSL** — HTTPS приймає **nginx**. Він розшифровує запит і передає його в Jenkins звичайним HTTP усередині мережі `jenkins-net`, тож сам Jenkins про SSL нічого не знає. У `nginx.conf` вказано сертифікат, ключ і адресу `http://jenkins-master:8080`, а заголовки `X-Forwarded-*` кажуть Jenkins, що користувач відкрив `https://localhost`. Сертифікат самопідписаний, тому браузер попереджає про нього. Для навчання цього достатньо, а на справжньому сервері беруть сертифікат від центру сертифікації, наприклад Let's Encrypt. Порти `8080` і `50000` назовні не відкриті, тому обійти nginx і зайти в Jenkins без шифрування не вийде.
+
+### Відмінності від методички
+
+1. **Docker Desktop і `docker compose` замість `docker.io` і `docker-compose`.** У нових Ubuntu немає старого `docker-compose` (версія 1), а Docker Desktop уже має версію 2, тому команди пишуться через пробіл. Рядок `version: '3.8'` прибрано, бо нова версія його ігнорує й видає попередження.
+2. **Прибрано `JAVA_OPTS=-Djenkins.install.runSetupWizard=false`.** Цей параметр вимикає майстер налаштування, і тоді не створюється адміністратор. Це суперечить кроку 6 методички (пароль, плагіни, обліковий запис).
+3. **Агентам потрібен секрет** (`JENKINS_SECRET`), без нього Jenkins їх не пустить. Секрет з'являється тільки після створення вузла в Jenkins, тому агенти запускаються останніми, а секрети лежать у `.env`, який не потрапляє в git.
+4. **Master працює від `root`** (`user: root`). Інакше користувач `jenkins` у контейнері отримує `permission denied` при зверненні до `/var/run/docker.sock`.
+5. **У Dockerfile Master прибрано `apt-transport-https` і `lsb-release`**: apt давно сам працює з https, а `get.docker.com` визначає систему за `/etc/os-release`.
+6. **У `jenkins-master` немає `ports`** (у методичці `8080:8080` і `50000:50000`). Jenkins відкривається через nginx на https://localhost, а агенти підключаються до порту `50000` всередині мережі `jenkins-net`, тому відкривати ці порти на Windows не потрібно.
 
 ---
 
