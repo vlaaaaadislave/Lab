@@ -355,20 +355,6 @@ Jenkins запускається в Docker, і все описано в `lab7/do
 - **nginx** — вхід у Jenkins через HTTPS;
 - **jenkins-backup** — резервні копії.
 
-```
-lab7/
-├── jenkins/
-│   ├── master/Dockerfile         Jenkins, Docker CLI і плагіни (git, pipeline, docker, Blue Ocean)
-│   ├── agent/Dockerfile          агент agent-1 для збірки (build-essential, rpm)
-│   ├── agent-python/Dockerfile   агент з Python (самостійне 1)
-│   └── agent-node/Dockerfile     агент з Node.js (самостійне 1)
-├── nginx/
-│   ├── nginx.conf                HTTPS-вхід у Jenkins (самостійне 4)
-│   └── certs/jenkins.crt         сертифікат (ключ jenkins.key у git не потрапляє)
-├── backup.sh                     резервне копіювання (самостійне 3)
-├── docker-compose.yml            усі контейнери разом
-└── .gitignore
-```
 
 Як це працює:
 
