@@ -1,0 +1,23 @@
+services:
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - jenkins-net
+
+  packages-repo:
+    image: httpd:2.4
+    container_name: packages-repo
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ../lab7/jenkins_home/packages-repo:/usr/local/apache2/htdocs:ro
+    networks:
+      - jenkins-net
+
+networks:
+  jenkins-net:
+    external: true
+    name: lab7_jenkins-net
